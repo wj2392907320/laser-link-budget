@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>激光链路裕度计算 · Laser Link Budget</title>
+<style>
+  :root{
+    color-scheme: light;
+    --bench:#E8ECE9;
+    --surface:#FBFCFB;
+    --ink:#101A16;
+    --ink2:#55645D;
+    --rule:#C7D1CB;
+    --hair:rgba(16,26,22,.085);
+    --accent:#0E5F5A;
+    --warn:#A04B2E;
+    --ok:#1F6B45;
+    --amber:#8A6A21;
+    --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; }
+  body{
+    background:var(--bench);
+    color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,"Segoe UI",sans-serif;
+    font-size:14px; line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .page{ max-width:860px; margin:0 auto; padding:22px 18px 44px; }
+
+  /* header */
+  .head{
+    display:flex; align-items:flex-start; justify-content:space-between; gap:16px;
+    padding-bottom:14px; border-bottom:1px solid var(--rule);
+  }
+  h1{ margin:0 0 4px; font-size:21px; font-weight:650; letter-spacing:-.01em; }
+  .sub{ margin:0; font-size:11.5px; color:var(--ink2); letter-spacing:.01em; }
+  .sub b{ font-weight:600; color:var(--ink); }
+
+  button{ font:inherit; cursor:pointer; }
+  .ghost{
+    background:transparent; border:1px solid var(--rule); color:var(--ink2);
+    padding:6px 10px; font-size:12px; border-radius:2px; white-space:nowrap;
+    transition:border-color .12s, color .12s;
+  }
+  .ghost:hover{ border-color:var(--ink2); color:var(--ink); }
+  .ghost:disabled{ opacity:.4; cursor:default; }
+  .ghost:disabled:hover{ border-color:var(--rule); color:var(--ink2); }
+  .ghost.armed{ border-color:var(--warn); color:var(--warn); }
+
+  /* controls */
+  .controls{ display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; position:relative; }
+  .selectwrap{ position:relative; flex:1 1 210px; min-width:0; }
+  select{
+    appearance:none; -webkit-appearance:none;
+    width:100%; background:var(--surface);
+    border:1px solid var(--rule); border-radius:2px;
+    padding:8px 30px 8px 10px; font-size:13px; color:var(--ink);
+    background-image:url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2355645D' stroke-width='1.4'/%3E%3C/svg%3E");
+    background-repeat:no-repeat; background-position:right 10px center;
+    cursor:pointer;
+  }
+  select:focus-visible, input:focus-visible, button:focus-visible{
+    outline:2px solid var(--accent); outline-offset:1px;
+  }
+  .seg{ display:inline-flex; border:1px solid var(--rule); background:var(--surface); border-radius:2px; overflow:hidden; }
+  .seg button{ border:0; background:transparent; padding:7px 13px; font-size:12px; color:var(--ink2); }
+  .seg button[aria-pressed="true"]{ background:var(--ink); color:#F4F7F5; }
+
+  .visbtn{ display:inline-flex; align-items:center; gap:6px; }
+  .visbtn .caret{ font-size:9px; color:var(--ink2); line-height:1; }
+  .visbtn[aria-expanded="true"]{ border-color:var(--ink2); color:var(--ink); }
+  .visbtn span[data-count]{ font-family:var(--mono); font-size:11.5px; color:var(--ink2); }
+  .vispanel{
+    position:absolute; right:0; top:calc(100% + 6px); z-index:30;
+    width:278px; max-height:min(380px, 62vh); overflow:auto;
+    background:var(--surface); border:1px solid var(--rule);
+    box-shadow:0 8px 22px rgba(16,26,22,.12); padding:8px;
+    display:none;
+  }
+  .vispanel.open{ display:block; }
+  .vishead{ display:flex; gap:6px; padding:0 2px 8px; border-bottom:1px solid var(--hair); margin-bottom:4px; }
+  .visgroup{ font-size:10.5px; color:var(--ink2); padding:7px 4px 3px; }
+  .visrow{ display:flex; align-items:center; gap:7px; padding:5px 4px; font-size:12.5px; cursor:pointer; }
+  .visrow:hover{ background:rgba(16,26,22,.045); }
+  .visrow input{ accent-color:var(--accent); margin:0; }
+  .visrow input:disabled{ opacity:.55; }
+  .dot{ width:8px; height:8px; border-radius:50%; flex:0 0 auto; }
+  .visrow .nm{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .visrow .cur{ font-size:10px; color:var(--ink2); flex:0 0 auto; }
+
+  /* plot */
+  .plot{ margin-top:14px; padding-top:12px; border-top:1px solid var(--hair); }
+  .chart-wrap{ position:relative; height:330px; margin-top:6px; }
+  canvas{ display:block; width:100%; height:100%; touch-action:none; }
+
+  .readouts{
+    display:grid; grid-template-columns:repeat(3,1fr);
+    margin-top:10px; border-top:1px solid var(--rule); border-bottom:1px solid var(--rule);
+  }
+  .ro{ padding:11px 12px 12px; }
+  .ro + .ro{ border-left:1px solid var(--hair); }
+  .ro:first-child{ padding-left:0; }
+  .ro:last-child{ padding-right:0; }
+  .ro .v{
+    font-family:var(--mono); font-variant-numeric:tabular-nums;
+    font-size:22px; line-height:1.1; letter-spacing:-.02em; color:var(--ink);
+  }
+  .ro .v small{ font-size:11px; letter-spacing:0; color:var(--ink2); margin-left:3px; font-family:inherit; }
+  .ro .v.warn{ color:var(--warn); }
+  .ro .k{ display:block; margin-top:5px; font-size:11px; color:var(--ink2); }
+
+  .foot{
+    display:flex; flex-wrap:wrap; align-items:center; gap:14px;
+    padding:10px 0 2px; font-size:12px; color:var(--ink2);
+  }
+  .foot label{ display:inline-flex; align-items:center; gap:6px; }
+  .foot input[type=number]{
+    width:58px; text-align:right; font-family:var(--mono); font-size:12.5px;
+    padding:4px 6px; border:1px solid var(--rule); border-radius:2px;
+    background:var(--surface); color:var(--ink);
+  }
+  .foot input[type=checkbox]{ accent-color:var(--accent); margin:0; }
+
+  /* sections */
+  section{ margin-top:28px; }
+  h2{
+    margin:0 0 4px; font-size:12px; font-weight:600; color:var(--ink2);
+    letter-spacing:.02em;
+  }
+  h2::before{
+    content:""; display:inline-block; width:3px; height:10px;
+    background:var(--accent); margin-right:7px; vertical-align:-1px;
+  }
+  .hint{ margin:0 0 10px; font-size:11.5px; color:var(--ink2); }
+
+  .fields{ display:grid; grid-template-columns:1fr; gap:0; }
+  @media (min-width:600px){ .fields{ grid-template-columns:1fr 1fr; column-gap:28px; } }
+  .field{
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:8px 0; border-bottom:1px solid var(--hair); min-height:42px;
+  }
+  .fl{ font-size:12.5px; color:var(--ink); }
+  .fl em{ font-style:normal; font-size:11px; color:var(--ink2); margin-left:5px; }
+  .fr{ display:flex; align-items:center; gap:5px; }
+  input[type=number], input[type=text]{
+    width:78px; text-align:right; font-family:var(--mono); font-size:12.5px;
+    padding:5px 7px; border:1px solid var(--rule); border-radius:2px;
+    background:var(--surface); color:var(--ink);
+  }
+  input[type=text]{ width:150px; text-align:left; font-family:inherit; font-size:12.5px; }
+  input[type=number]::-webkit-outer-spin-button,
+  input[type=number]::-webkit-inner-spin-button{ -webkit-appearance:none; margin:0; }
+  input[type=number]{ -moz-appearance:textfield; }
+  .mini{
+    font-size:10.5px; padding:3px 6px; border:1px solid var(--rule); border-radius:2px;
+    background:transparent; color:var(--ink2); line-height:1.5;
+  }
+  .mini:hover{ border-color:var(--ink2); color:var(--ink); }
+
+  .actions{ display:flex; gap:8px; margin-top:14px; }
+
+  .tabletools{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 10px; }
+  .tabletools .distinput{ width:82px; }
+  .tabletools .unit{ font-size:11.5px; color:var(--ink2); margin-left:-2px; }
+  .rowx{
+    border:0; background:transparent; color:var(--ink2); font-size:13px;
+    line-height:1; padding:0 2px; cursor:pointer; vertical-align:baseline;
+  }
+  .rowx:hover{ color:var(--warn); }
+
+  /* distances table */
+  .tablewrap{ overflow-x:auto; margin-top:4px; }
+  table{ width:100%; border-collapse:collapse; font-size:12px; }
+  th{
+    text-align:right; font-weight:500; color:var(--ink2); font-size:10.5px;
+    padding:0 8px 7px; border-bottom:1px solid var(--rule); white-space:nowrap;
+  }
+  td{
+    text-align:right; padding:7px 8px; border-bottom:1px solid var(--hair);
+    font-family:var(--mono); font-variant-numeric:tabular-nums; white-space:nowrap;
+  }
+  th:first-child, td:first-child{ text-align:left; padding-left:0; }
+  th:last-child, td:last-child{ padding-right:0; }
+  td.status{ font-family:inherit; }
+  td.neg{ color:var(--warn); text-decoration:underline dotted; text-underline-offset:3px; }
+  .pill{ display:inline-block; padding:1px 6px; border-radius:2px; font-size:10.5px; }
+  .pill.ok{ background:#DFEDE3; color:var(--ok); }
+  .pill.near{ background:#F1E9D4; color:var(--amber); }
+  .pill.bad{ background:#F6E2DA; color:var(--warn); }
+
+  /* notes */
+  .notes{
+    margin-top:30px; padding-top:12px; border-top:1px solid var(--rule);
+    font-size:11.5px; line-height:1.65; color:var(--ink2);
+  }
+  .notes p{ margin:0 0 6px; }
+  .notes code{
+    font-family:var(--mono); font-size:11px; color:var(--ink);
+    background:rgba(16,26,22,.05); padding:1px 4px; border-radius:2px;
+  }
+
+  @media (max-width:420px){
+    .page{ padding:18px 14px 36px; }
+    .chart-wrap{ height:290px; }
+    .ro .v{ font-size:19px; }
+    .ro .k{ font-size:10.5px; }
+  }
+  @media (prefers-reduced-motion: reduce){
+    *{ transition:none !important; animation:none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="head">
+    <div>
+      <h1>激光链路裕度计算</h1>
+      <p class="sub"><b>Free-space optical link budget</b> · 全部计算在浏览器本地完成，不上传任何数据</p>
+    </div>
+    <button class="ghost" id="resetBtn" type="button">恢复原表</button>
+  </header>
+
+  <div class="controls">
+    <div class="selectwrap">
+      <select id="scenarioSelect" aria-label="选择链路"></select>
+    </div>
+    <div class="seg" role="group" aria-label="纵轴量">
+      <button type="button" id="mMargin" aria-pressed="true">功率裕度</button>
+      <button type="button" id="mLoss" aria-pressed="false">链路损耗</button>
+    </div>
+    <button class="ghost visbtn" id="visBtn" type="button" aria-expanded="false" aria-controls="visPanel">
+      显示<span data-count id="visCount">1/1</span><span class="caret" aria-hidden="true">▾</span>
+    </button>
+    <div class="vispanel" id="visPanel" role="group" aria-label="选择要显示的曲线">
+      <div class="vishead">
+        <button class="mini" type="button" id="visOnly">仅当前</button>
+        <button class="mini" type="button" id="visAll">全部</button>
+      </div>
+      <div id="visList"></div>
+    </div>
+  </div>
+
+  <section class="plot" aria-label="曲线">
+    <div class="chart-wrap"><canvas id="chart" role="img" aria-label="不同距离下的裕度或损耗曲线"></canvas></div>
+
+    <div class="readouts">
+      <div class="ro">
+        <div class="v" id="roRange">—<small>km</small></div>
+        <span class="k">可用距离（裕度 ≥ 阈值）</span>
+      </div>
+      <div class="ro">
+        <div class="v" id="roM100">—<small>dB</small></div>
+        <span class="k">100 km 处裕度</span>
+      </div>
+      <div class="ro">
+        <div class="v" id="roL1">—<small>dB</small></div>
+        <span class="k">1 km 处链路损耗</span>
+      </div>
+    </div>
+
+    <div class="foot">
+      <label>阈值 <input type="number" id="threshold" step="0.5" value="6"> dB</label>
+      <label><input type="checkbox" id="clamp"> 口径裁剪（r &lt; D2/2 记 0 dB）</label>
+    </div>
+  </section>
+
+  <section>
+    <h2>参数（当前链路）</h2>
+    <p class="hint">改动即时重算，保存在本机浏览器；刷新不丢失。</p>
+    <div class="fields">
+      <div class="field">
+        <div class="fl">名称</div>
+        <div class="fr"><input type="text" id="fName" aria-label="链路名称"></div>
+      </div>
+      <div class="field">
+        <div class="fl">波长 λ<em>nm</em></div>
+        <div class="fr"><input type="number" id="fLambda" step="1" aria-label="波长"></div>
+      </div>
+      <div class="field">
+        <div class="fl">发射口径 D1<em>mm</em></div>
+        <div class="fr"><input type="number" id="fD1" step="0.1" aria-label="发射口径"></div>
+      </div>
+      <div class="field">
+        <div class="fl">半发散角 θ<em>μrad</em></div>
+        <div class="fr"><input type="number" id="fTheta" step="0.1" aria-label="半发散角"></div>
+      </div>
+      <div class="field">
+        <div class="fl">接收口径 D2<em>mm</em></div>
+        <div class="fr"><input type="number" id="fD2" step="0.1" aria-label="接收口径"></div>
+      </div>
+      <div class="field">
+        <div class="fl">大气损耗 α<em>dB/km</em></div>
+        <div class="fr">
+          <input type="number" id="fAlpha" step="0.1" aria-label="大气损耗">
+          <button class="mini" type="button" data-alpha="0.1">晴朗</button>
+          <button class="mini" type="button" data-alpha="3">薄雾</button>
+        </div>
+      </div>
+      <div class="field">
+        <div class="fl">发射功率<em>dBm</em></div>
+        <div class="fr"><input type="number" id="fPtx" step="0.5" aria-label="发射功率"></div>
+      </div>
+      <div class="field">
+        <div class="fl">探测灵敏度<em>dBm</em></div>
+        <div class="fr"><input type="number" id="fSens" step="0.5" aria-label="探测灵敏度"></div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="ghost" id="addBtn" type="button">新增链路</button>
+      <button class="ghost" id="delBtn" type="button">删除当前</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>距离点表</h2>
+    <p class="hint">可添加任意距离点，表格即时重算；导出范围为上面「显示」里勾选的曲线（1–100 km 逐公里）。</p>
+    <div class="tabletools">
+      <input type="number" id="addDist" class="distinput" step="0.1" min="0.01" max="1000" placeholder="距离" aria-label="要添加的距离，单位公里">
+      <span class="unit">km</span>
+      <button class="ghost" id="addDistBtn" type="button">添加距离</button>
+      <button class="ghost" id="exportBtn" type="button">导出所选曲线 CSV</button>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th>距离 (km)</th>
+            <th>r (mm)</th>
+            <th>衍射 (dB)</th>
+            <th>链路损耗 (dB)</th>
+            <th>裕度 (dB)</th>
+            <th>状态</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="notes">
+    <p><code>r = d·θ + D1/2</code>（d 取 km，θ 取 μrad，r 即得 mm）　·　<code>衍射损耗 = 20·log10(r / (D2/2))</code>　·　<code>链路损耗 = 衍射损耗 + α·d</code>　·　<code>裕度 = 发射功率 − 链路损耗 − 探测灵敏度</code></p>
+    <p>默认链路只是演示用的示例参数，请按自己的系统修改。波长 λ 仅作记录，上式不含 λ；探测灵敏度按所用探测器填写（负值，dBm）。</p>
+    <p>模型只考虑几何扩束与大气吸收，未包含大气湍流、指向误差、背景光和探测器噪声，适合方案比较与量级估算。r &lt; D2/2 时衍射损耗按公式为负，可勾选"口径裁剪"截到 0 dB。导出的 CSV 带 BOM，Excel 双击打开不乱码。</p>
+  </footer>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var KEY = 'laser-link-budget:v1';
+  var DISTS = [1, 2, 5, 10, 15, 20, 50, 80, 100];
+  var FAMILY = { narrow: '窄光束', medium: '中等发散角', wide: '宽光束 / 信标' };
+  var PALETTE = ['#0E5F5A', '#3C6E8F', '#6B5B95', '#8A6A3B', '#4F7A55',
+                 '#9C5A6B', '#2F7F7A', '#7A6A2F', '#5A5F8C', '#A05C3F'];
+
+  var SEED = [
+    { id: 'narrow-1550-50',  family: 'narrow', name: '1550 nm · 50→50 mm · 20 μrad',  lambda: 1550, D1: 50,  theta: 20,    D2: 50,  alpha: 0.1, Ptx: 30, sens: -40 },
+    { id: 'narrow-1550-100', family: 'narrow', name: '1550 nm · 100→100 mm · 10 μrad', lambda: 1550, D1: 100, theta: 10,    D2: 100, alpha: 0.1, Ptx: 30, sens: -40 },
+    { id: 'medium-976-50',   family: 'medium', name: '976 nm · 50→50 mm · 200 μrad',   lambda: 976,  D1: 50,  theta: 200,   D2: 50,  alpha: 0.1, Ptx: 30, sens: -50 },
+    { id: 'wide-850-50',     family: 'wide',   name: '850 nm · 10→50 mm · 2 mrad',      lambda: 850,  D1: 10,  theta: 2000,  D2: 50,  alpha: 0.1, Ptx: 30, sens: -60 },
+    { id: 'wide-976-50',     family: 'wide',   name: '976 nm · 5→50 mm · 10 mrad',      lambda: 976,  D1: 5,   theta: 10000, D2: 50,  alpha: 0.1, Ptx: 33, sens: -70 }
+  ];
+
+  var state = {
+    scenarios: [],
+    selectedId: null,
+    visible: [],
+    customDists: [],
+    threshold: 6,
+    clamp: false,
+    metric: 'margin'
+  };
+
+  var bounds = { margin: 0, loss: 0 };
+  var boundsMin = { margin: 0, loss: 0 };
+  var hover = null;
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* state */
+  function seedCopy() {
+    return SEED.map(function (s) {
+      return { id: s.id, family: s.family, name: s.name, lambda: s.lambda,
+               D1: s.D1, theta: s.theta, D2: s.D2, alpha: s.alpha,
+               Ptx: s.Ptx, sens: s.sens };
+    });
+  }
+
+  function resetState() {
+    state.scenarios = seedCopy();
+    state.selectedId = state.scenarios[0].id;
+    state.visible = [];
+    state.customDists = [];
+    state.threshold = 6;
+    state.clamp = false;
+    state.metric = 'margin';
+    bounds = { margin: 0, loss: 0 };
+    boundsMin = { margin: 0, loss: 0 };
+  }
+
+  function load() {
+    resetState();
+    var raw = null;
+    try { raw = window.localStorage.getItem(KEY); } catch (e) { raw = null; }
+    if (!raw) return;
+    try {
+      var saved = JSON.parse(raw);
+      if (!saved || !Array.isArray(saved.scenarios) || !saved.scenarios.length) return;
+      var ok = saved.scenarios.every(function (s) {
+        return s && typeof s.id === 'string' && typeof s.name === 'string' &&
+               ['D1', 'theta', 'D2', 'alpha', 'Ptx', 'sens'].every(function (k) {
+                 return typeof s[k] === 'number' && isFinite(s[k]);
+               });
+      });
+      if (!ok) return;
+      state.scenarios = saved.scenarios.map(function (s) {
+        return { id: s.id, family: FAMILY[s.family] ? s.family : 'narrow',
+                 name: s.name, lambda: Number(s.lambda) || 0,
+                 D1: s.D1, theta: s.theta, D2: s.D2, alpha: s.alpha,
+                 Ptx: s.Ptx, sens: s.sens };
+      });
+      if (saved.selectedId && state.scenarios.some(function (s) { return s.id === saved.selectedId; })) {
+        state.selectedId = saved.selectedId;
+      } else {
+        state.selectedId = state.scenarios[0].id;
+      }
+      state.visible = Array.isArray(saved.visible) ? saved.visible.filter(function (id) {
+        return state.scenarios.some(function (s) { return s.id === id; });
+      }) : [];
+      state.customDists = Array.isArray(saved.customDists) ? saved.customDists.filter(function (v) {
+        return typeof v === 'number' && isFinite(v) && v > 0 && v <= 1000;
+      }).map(function (v) { return Math.round(v * 100) / 100; }) : [];
+      if (typeof saved.threshold === 'number' && isFinite(saved.threshold)) state.threshold = saved.threshold;
+      state.clamp = !!saved.clamp;
+      if (saved.metric === 'loss') state.metric = 'loss';
+    } catch (e) { /* fall back to defaults */ }
+  }
+
+  function save() {
+    try {
+      window.localStorage.setItem(KEY, JSON.stringify({
+        scenarios: state.scenarios, selectedId: state.selectedId,
+        visible: state.visible, customDists: state.customDists,
+        threshold: state.threshold, clamp: state.clamp, metric: state.metric
+      }));
+    } catch (e) { /* storage may be unavailable; page still works */ }
+  }
+
+  function selected() {
+    for (var i = 0; i < state.scenarios.length; i++) {
+      if (state.scenarios[i].id === state.selectedId) return state.scenarios[i];
+    }
+    return state.scenarios[0];
+  }
+
+  function colorOf(s) {
+    var i = state.scenarios.indexOf(s);
+    return PALETTE[(i < 0 ? 0 : i) % PALETTE.length];
+  }
+
+  /* curve visibility */
+  function isShown(id) {
+    return id === state.selectedId || state.visible.indexOf(id) >= 0;
+  }
+  function shownScenarios() {
+    return state.scenarios.filter(function (s) { return isShown(s.id); });
+  }
+  function resetBounds() {
+    bounds = { margin: 0, loss: 0 };
+    boundsMin = { margin: 0, loss: 0 };
+  }
+  function updateVisCount() {
+    document.getElementById('visCount').textContent = shownScenarios().length + '/' + state.scenarios.length;
+  }
+  function renderVisibilityList() {
+    var box = document.getElementById('visList');
+    var sel = selected();
+    box.innerHTML = '';
+    ['narrow', 'medium', 'wide', '__other'].forEach(function (fam) {
+      var rows = state.scenarios.filter(function (s) {
+        return fam === '__other' ? !FAMILY[s.family] : s.family === fam;
+      });
+      if (!rows.length) return;
+      if (fam !== '__other') {
+        var h = document.createElement('div');
+        h.className = 'visgroup';
+        h.textContent = FAMILY[fam];
+        box.appendChild(h);
+      }
+      rows.forEach(function (s) {
+        var lab = document.createElement('label');
+        lab.className = 'visrow';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = isShown(s.id);
+        cb.disabled = s.id === sel.id;
+        cb.setAttribute('data-id', s.id);
+        if (s.id === sel.id) cb.title = '当前链路始终显示';
+        var dot = document.createElement('span');
+        dot.className = 'dot';
+        dot.style.background = colorOf(s);
+        var nm = document.createElement('span');
+        nm.className = 'nm';
+        nm.textContent = s.name;
+        lab.appendChild(cb);
+        lab.appendChild(dot);
+        lab.appendChild(nm);
+        if (s.id === sel.id) {
+          var cur = document.createElement('span');
+          cur.className = 'cur';
+          cur.textContent = '当前';
+          lab.appendChild(cur);
+        }
+        box.appendChild(lab);
+      });
+    });
+    updateVisCount();
+  }
+
+  /* physics */
+  function lossAt(s, d) {
+    var r = d * s.theta + s.D1 / 2;
+    var half = s.D2 / 2;
+    var diff = 20 * Math.log10(r / half);
+    if (state.clamp) diff = Math.max(0, diff);
+    return { r: r, diff: diff, total: diff + s.alpha * d };
+  }
+  function marginAt(s, d) {
+    return s.Ptx - lossAt(s, d).total - s.sens;
+  }
+  function availableDistance(s) {
+    if (marginAt(s, 0.05) < state.threshold) return 0;
+    if (marginAt(s, 2000) >= state.threshold) return Infinity;
+    var lo = 0.05, hi = 2000;
+    for (var i = 0; i < 60; i++) {
+      var mid = (lo + hi) / 2;
+      if (marginAt(s, mid) >= state.threshold) lo = mid; else hi = mid;
+    }
+    return lo;
+  }
+
+  /* formatting */
+  function f2(v) { return (Math.round(v * 100) / 100).toFixed(2); }
+  function r3(v) { return (Math.round(v * 1000) / 1000).toFixed(3); }
+  function fR(r) {
+    if (r >= 1e6) return (r / 1e6).toFixed(2) + 'e6';
+    if (r >= 1e4) return (r / 1e3).toFixed(1) + 'e3';
+    if (r >= 100) return r.toFixed(0);
+    return r.toFixed(1);
+  }
+  function fDist(d) {
+    if (!isFinite(d)) return '&gt; 2000';
+    if (d <= 0) return '—';
+    if (d < 100) return d.toFixed(1);
+    return String(Math.round(d));
+  }
+  function fmtD(d) { return String(Math.round(d * 100) / 100); }
+
+  /* chart */
+  var PAD = { l: 48, r: 14, t: 12, b: 38 };
+  var X_MIN = 1, X_MAX = 100;
+
+  function seriesPoints(s) {
+    var pts = [];
+    var N = 72;
+    for (var i = 0; i < N; i++) {
+      var d = Math.pow(10, (Math.log10(X_MAX) * i) / (N - 1));
+      var L = lossAt(s, d);
+      pts.push({
+        x: d,
+        y: state.metric === 'margin' ? (s.Ptx - L.total - s.sens) : L.total
+      });
+    }
+    return pts;
+  }
+
+  function niceStep(range) {
+    var raw = range / 4;
+    var mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    var n = raw / mag;
+    var s = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+    return s * mag;
+  }
+
+  function computeBounds() {
+    var mx = -Infinity, mn = Infinity;
+    shownScenarios().forEach(function (s) {
+      seriesPoints(s).forEach(function (p) {
+        if (p.y > mx) mx = p.y;
+        if (p.y < mn) mn = p.y;
+      });
+    });
+    if (!isFinite(mx)) { mx = 10; mn = 0; }
+    var hi = Math.max(10, Math.ceil((mx + 4) / 10) * 10);
+    if (hi > bounds[state.metric]) bounds[state.metric] = hi;
+    var lo = Math.min(0, Math.floor((mn - 4) / 10) * 10);
+    if (lo < boundsMin[state.metric]) boundsMin[state.metric] = lo;
+  }
+
+  function drawChart() {
+    var cvs = document.getElementById('chart');
+    var box = cvs.parentNode;
+    var W = Math.max(240, Math.floor(box.clientWidth));
+    var H = Math.max(180, Math.floor(box.clientHeight));
+    var dpr = window.devicePixelRatio || 1;
+    var bw = Math.round(W * dpr), bh = Math.round(H * dpr);
+    if (cvs.width !== bw || cvs.height !== bh) {
+      cvs.width = bw;
+      cvs.height = bh;
+    }
+    var ctx = cvs.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    var pw = W - PAD.l - PAD.r;
+    var ph = H - PAD.t - PAD.b;
+    if (pw <= 20 || ph <= 20) return;
+
+    var yMin = boundsMin[state.metric];
+    var yMax = bounds[state.metric];
+    if (yMax <= yMin) yMax = yMin + 10;
+
+    var lm = Math.log10(X_MIN), lM = Math.log10(X_MAX);
+    function xp(d) { return PAD.l + ((Math.log10(d) - lm) / (lM - lm)) * pw; }
+    function yp(v) { return PAD.t + (1 - (v - yMin) / (yMax - yMin)) * ph; }
+
+    var mono = 'ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace';
+
+    ctx.lineWidth = 1;
+    ctx.font = '10.5px ' + mono;
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#55645D';
+    ctx.strokeStyle = 'rgba(16,26,22,.07)';
+
+    var step = niceStep(yMax - yMin);
+    var start = Math.ceil(yMin / step) * step;
+    for (var v = start; v <= yMax + step * 1e-6; v += step) {
+      var gy = Math.round(yp(v)) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(PAD.l, gy);
+      ctx.lineTo(PAD.l + pw, gy);
+      ctx.stroke();
+      ctx.textAlign = 'right';
+      ctx.fillText(step >= 1 ? String(Math.round(v)) : v.toFixed(1), PAD.l - 8, gy);
+    }
+
+    var xt = [1, 2, 5, 10, 20, 50, 100];
+    for (var i = 0; i < xt.length; i++) {
+      var gx = Math.round(xp(xt[i])) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(gx, PAD.t);
+      ctx.lineTo(gx, PAD.t + ph);
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillText(String(xt[i]), gx, PAD.t + ph + 13);
+    }
+
+    ctx.strokeStyle = 'rgba(16,26,22,.18)';
+    ctx.beginPath();
+    ctx.moveTo(PAD.l + 0.5, PAD.t);
+    ctx.lineTo(PAD.l + 0.5, PAD.t + ph + 0.5);
+    ctx.lineTo(PAD.l + pw, PAD.t + ph + 0.5);
+    ctx.stroke();
+
+    ctx.fillStyle = '#55645D';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText('距离 d (km)', PAD.l + pw / 2, H - 6);
+    ctx.save();
+    ctx.translate(12, PAD.t + ph / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.fillText(state.metric === 'margin' ? '功率裕度 (dB)' : '链路损耗 (dB)', 0, 0);
+    ctx.restore();
+
+    if (state.metric === 'margin') {
+      var tp = yp(state.threshold);
+      if (tp >= PAD.t && tp <= PAD.t + ph) {
+        ctx.fillStyle = 'rgba(160,75,46,.065)';
+        ctx.fillRect(PAD.l, tp, pw, PAD.t + ph - tp);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(160,75,46,.8)';
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(PAD.l, Math.round(tp) + 0.5);
+        ctx.lineTo(PAD.l + pw, Math.round(tp) + 0.5);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#A04B2E';
+        ctx.font = '600 10px ' + mono;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('阈值 ' + state.threshold.toFixed(1) + ' dB', PAD.l + 4, tp - 4);
+        ctx.restore();
+      }
+    }
+
+    var sel = selected();
+    var order = shownScenarios().sort(function (a, b) {
+      return (a.id === sel.id ? 1 : 0) - (b.id === sel.id ? 1 : 0);
+    });
+    var ends = [];
+
+    for (var k = 0; k < order.length; k++) {
+      var sc = order[k];
+      var col = colorOf(sc);
+      var pts = seriesPoints(sc);
+      ctx.beginPath();
+      for (var j = 0; j < pts.length; j++) {
+        var X = xp(pts[j].x), Y = yp(pts[j].y);
+        if (j === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y);
+      }
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.2;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ends.push({ name: sc.name, col: col, isSel: sc.id === sel.id,
+                  x: xp(pts[pts.length - 1].x),
+                  y: yp(pts[pts.length - 1].y) });
+    }
+
+    var labels = ends.length <= 4 ? ends : ends.filter(function (e) { return e.isSel; });
+    labels.sort(function (a, b) { return a.y - b.y; });
+    var prevY = -1e9;
+    labels.forEach(function (l) {
+      var ly = Math.max(l.y - 12, PAD.t + 8);
+      if (ly - prevY < 15) ly = prevY + 15;
+      l.ly = Math.min(ly, PAD.t + ph - 8);
+      prevY = l.ly;
+    });
+    function drawEndLabel(l) {
+      var lx = Math.min(l.x, PAD.l + pw - 2);
+      var tw = ctx.measureText(l.name).width;
+      ctx.fillStyle = 'rgba(232,236,233,.9)';
+      ctx.fillRect(lx - tw - 4, l.ly - 7, tw + 6, 14);
+      ctx.fillStyle = l.col;
+      ctx.fillText(l.name, lx, l.ly);
+    }
+    ctx.font = '600 10.5px ' + mono;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    labels.forEach(function (l) { if (!l.isSel) drawEndLabel(l); });
+    labels.forEach(function (l) { if (l.isSel) drawEndLabel(l); });
+
+    if (hover) {
+      var selPts = seriesPoints(sel);
+      var t0 = (Math.log10(hover.d) - lm) / (lM - lm);
+      var idx = Math.round(t0 * (selPts.length - 1));
+      idx = Math.max(0, Math.min(selPts.length - 1, idx));
+      var hp = selPts[idx];
+      var hx = xp(hp.x), hy = yp(hp.y);
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(16,26,22,.25)';
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(hx) + 0.5, PAD.t);
+      ctx.lineTo(Math.round(hx) + 0.5, PAD.t + ph);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.beginPath();
+      ctx.arc(hx, hy, 3.4, 0, Math.PI * 2);
+      ctx.fillStyle = '#FBFCFB';
+      ctx.fill();
+      ctx.strokeStyle = colorOf(sel);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      var l1 = (hp.x < 10 ? hp.x.toFixed(2) : hp.x.toFixed(1)) + ' km';
+      var l2 = (state.metric === 'margin' ? '裕度 ' : '链路损耗 ') + f2(hp.y) + ' dB';
+      ctx.font = '11px ' + mono;
+      var w1 = ctx.measureText(l1).width;
+      var w2 = ctx.measureText(l2).width;
+      var tbw = Math.max(w1, w2) + 16, tbh = 34;
+      var tbx = hx + 12;
+      if (tbx + tbw > PAD.l + pw) tbx = hx - 12 - tbw;
+      if (tbx < PAD.l) tbx = PAD.l;
+      var tby = Math.max(PAD.t + 2, Math.min(hy - tbh / 2, PAD.t + ph - tbh - 2));
+      ctx.fillStyle = 'rgba(16,26,22,.92)';
+      ctx.fillRect(tbx, tby, tbw, tbh);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#DCE5DF';
+      ctx.fillText(l1, tbx + 8, tby + 11);
+      ctx.fillStyle = '#A9B8B0';
+      ctx.fillText(l2, tbx + 8, tby + 24);
+      ctx.restore();
+    }
+  }
+
+  function renderChart() {
+    computeBounds();
+    drawChart();
+  }
+
+  /* readouts */
+  function renderReadouts() {
+    var s = selected();
+    var m100 = marginAt(s, 100);
+    document.getElementById('roRange').innerHTML = fDist(availableDistance(s)) + '<small>km</small>';
+    var mEl = document.getElementById('roM100');
+    mEl.innerHTML = f2(m100) + '<small>dB</small>';
+    mEl.classList.toggle('warn', m100 < state.threshold);
+    document.getElementById('roL1').innerHTML = f2(lossAt(s, 1).total) + '<small>dB</small>';
+  }
+
+  /* distances table */
+  function tableDistances() {
+    var all = DISTS.concat(state.customDists).slice();
+    all.sort(function (a, b) { return a - b; });
+    return all.filter(function (d, i) { return i === 0 || d !== all[i - 1]; });
+  }
+
+  function renderTable() {
+    var s = selected();
+    var html = '';
+    tableDistances().forEach(function (d) {
+      var L = lossAt(s, d);
+      var m = s.Ptx - L.total - s.sens;
+      var cls = m >= state.threshold + 3 ? 'ok' : (m >= state.threshold ? 'near' : 'bad');
+      var txt = cls === 'ok' ? '充足' : (cls === 'near' ? '临界' : '不足');
+      var custom = DISTS.indexOf(d) < 0;
+      html += '<tr>' +
+        '<td>' + fmtD(d) +
+          (custom ? ' <button class="rowx" type="button" data-d="' + d + '" title="移除这个距离">×</button>' : '') +
+        '</td>' +
+        '<td>' + fR(L.r) + '</td>' +
+        '<td' + (L.diff < 0 ? ' class="neg" title="r &lt; D2/2，公式未做口径裁剪"' : '') + '>' + f2(L.diff) + '</td>' +
+        '<td>' + f2(L.total) + '</td>' +
+        '<td>' + f2(m) + '</td>' +
+        '<td class="status"><span class="pill ' + cls + '">' + txt + '</span></td>' +
+        '</tr>';
+    });
+    document.getElementById('tbody').innerHTML = html;
+  }
+
+  /* CSV export */
+  function csvCell(v) {
+    var t = String(v);
+    return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  }
+  function exportCsv() {
+    var head = ['链路名称', '波长_nm', '发射口径D1_mm', '半发散角_theta_urad', '接收口径D2_mm',
+                '大气损耗_dB_per_km', '发射功率_dBm', '探测灵敏度_dBm',
+                '距离_km', '光斑半径_mm', '衍射损耗_dB', '链路损耗_dB', '功率裕度_dB'];
+    var lines = [head.map(csvCell).join(',')];
+    shownScenarios().forEach(function (s) {
+      for (var d = 1; d <= 100; d++) {
+        var L = lossAt(s, d);
+        var m = s.Ptx - L.total - s.sens;
+        lines.push([s.name, s.lambda, s.D1, s.theta, s.D2, s.alpha, s.Ptx, s.sens,
+                    d, r3(L.r), r3(L.diff), r3(L.total), r3(m)].map(csvCell).join(','));
+      }
+    });
+    var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    var dt = new Date();
+    var stamp = dt.getFullYear() + ('0' + (dt.getMonth() + 1)).slice(-2) + ('0' + dt.getDate()).slice(-2);
+    a.href = url;
+    a.download = '链路裕度_所选曲线_' + stamp + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); if (a.parentNode) a.parentNode.removeChild(a); }, 1000);
+  }
+
+  /* select + fields */
+  function renderSelect() {
+    var sel = document.getElementById('scenarioSelect');
+    sel.innerHTML = '';
+    ['narrow', 'medium', 'wide'].forEach(function (fam) {
+      var group = document.createElement('optgroup');
+      group.label = FAMILY[fam];
+      state.scenarios.forEach(function (s) {
+        if (s.family !== fam) return;
+        var o = document.createElement('option');
+        o.value = s.id;
+        o.textContent = s.name;
+        group.appendChild(o);
+      });
+      if (group.children.length) sel.appendChild(group);
+    });
+    state.scenarios.filter(function (s) { return !FAMILY[s.family]; }).forEach(function (s) {
+      var o = document.createElement('option');
+      o.value = s.id;
+      o.textContent = s.name;
+      sel.appendChild(o);
+    });
+    sel.value = state.selectedId;
+  }
+
+  function renderFields() {
+    var s = selected();
+    document.getElementById('fName').value = s.name;
+    document.getElementById('fLambda').value = s.lambda;
+    document.getElementById('fD1').value = s.D1;
+    document.getElementById('fTheta').value = s.theta;
+    document.getElementById('fD2').value = s.D2;
+    document.getElementById('fAlpha').value = s.alpha;
+    document.getElementById('fPtx').value = s.Ptx;
+    document.getElementById('fSens').value = s.sens;
+    document.getElementById('delBtn').disabled = state.scenarios.length <= 1;
+  }
+
+  function renderAll() {
+    renderSelect();
+    renderFields();
+    renderReadouts();
+    renderTable();
+    renderVisibilityList();
+    renderChart();
+  }
+
+  /* events */
+  function bindNumber(id, prop) {
+    var el = document.getElementById(id);
+    el.addEventListener('input', function () {
+      var s = selected();
+      var v = parseFloat(el.value);
+      if (!isFinite(v)) return;
+      s[prop] = v;
+      save();
+      renderReadouts();
+      renderTable();
+      renderChart();
+    });
+    el.addEventListener('blur', function () {
+      var s = selected();
+      if (!isFinite(parseFloat(el.value))) el.value = s[prop];
+    });
+  }
+
+  function init() {
+    load();
+    renderAll();
+
+    var cvs = document.getElementById('chart');
+    function onMove(e) {
+      var r = cvs.getBoundingClientRect();
+      var pw = r.width - PAD.l - PAD.r;
+      var mx = e.clientX - r.left;
+      if (pw <= 20 || mx < PAD.l || mx > PAD.l + pw) {
+        if (hover) { hover = null; drawChart(); }
+        return;
+      }
+      var t = (mx - PAD.l) / pw;
+      hover = { d: Math.pow(10, Math.log10(X_MIN) + t * (Math.log10(X_MAX) - Math.log10(X_MIN))) };
+      drawChart();
+    }
+    cvs.addEventListener('pointermove', onMove);
+    cvs.addEventListener('pointerdown', onMove);
+    cvs.addEventListener('pointerleave', function () {
+      if (hover) { hover = null; drawChart(); }
+    });
+    if (window.ResizeObserver) {
+      new ResizeObserver(function () { drawChart(); }).observe(document.querySelector('.chart-wrap'));
+    } else {
+      window.addEventListener('resize', drawChart);
+    }
+
+    document.getElementById('scenarioSelect').addEventListener('change', function (e) {
+      state.selectedId = e.target.value;
+      save();
+      resetBounds();
+      renderAll();
+    });
+
+    var visBtn = document.getElementById('visBtn');
+    var visPanel = document.getElementById('visPanel');
+    function setVisOpen(open) {
+      visPanel.classList.toggle('open', open);
+      visBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    visBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setVisOpen(!visPanel.classList.contains('open'));
+    });
+    document.addEventListener('click', function (e) {
+      if (!visPanel.classList.contains('open')) return;
+      if (visPanel.contains(e.target) || visBtn.contains(e.target)) return;
+      setVisOpen(false);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && visPanel.classList.contains('open')) setVisOpen(false);
+    });
+    document.getElementById('visList').addEventListener('change', function (e) {
+      var id = e.target.getAttribute('data-id');
+      if (!id) return;
+      var i = state.visible.indexOf(id);
+      if (e.target.checked && i < 0) state.visible.push(id);
+      if (!e.target.checked && i >= 0) state.visible.splice(i, 1);
+      save();
+      resetBounds();
+      renderChart();
+      updateVisCount();
+    });
+    document.getElementById('visOnly').addEventListener('click', function () {
+      state.visible = [];
+      save();
+      resetBounds();
+      renderVisibilityList();
+      renderChart();
+    });
+    document.getElementById('visAll').addEventListener('click', function () {
+      state.visible = state.scenarios.map(function (s) { return s.id; });
+      save();
+      resetBounds();
+      renderVisibilityList();
+      renderChart();
+    });
+
+    bindNumber('fD1', 'D1');
+    bindNumber('fTheta', 'theta');
+    bindNumber('fD2', 'D2');
+    bindNumber('fAlpha', 'alpha');
+    bindNumber('fPtx', 'Ptx');
+    bindNumber('fSens', 'sens');
+
+    document.getElementById('fLambda').addEventListener('input', function (e) {
+      var v = parseFloat(e.target.value);
+      if (!isFinite(v)) return;
+      selected().lambda = v;
+      save();
+    });
+
+    document.getElementById('fName').addEventListener('input', function (e) {
+      var s = selected();
+      s.name = e.target.value || '未命名';
+      var opt = document.querySelector('#scenarioSelect option[value="' + s.id + '"]');
+      if (opt) opt.textContent = s.name;
+      save();
+      renderChart();
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('.mini[data-alpha]'), function (b) {
+      b.addEventListener('click', function () {
+        var v = parseFloat(b.getAttribute('data-alpha'));
+        selected().alpha = v;
+        document.getElementById('fAlpha').value = v;
+        save();
+        renderReadouts();
+        renderTable();
+        renderChart();
+      });
+    });
+
+    var th = document.getElementById('threshold');
+    th.addEventListener('input', function () {
+      var v = parseFloat(th.value);
+      if (!isFinite(v)) return;
+      state.threshold = v;
+      save();
+      renderReadouts();
+      renderTable();
+      renderChart();
+    });
+    th.addEventListener('blur', function () {
+      if (!isFinite(parseFloat(th.value))) th.value = state.threshold;
+    });
+
+    document.getElementById('clamp').addEventListener('change', function (e) {
+      state.clamp = e.target.checked;
+      save();
+      resetBounds();
+      renderAll();
+    });
+
+    document.getElementById('mMargin').addEventListener('click', function () {
+      if (state.metric === 'margin') return;
+      state.metric = 'margin';
+      document.getElementById('mMargin').setAttribute('aria-pressed', 'true');
+      document.getElementById('mLoss').setAttribute('aria-pressed', 'false');
+      save();
+      resetBounds();
+      renderChart();
+    });
+    document.getElementById('mLoss').addEventListener('click', function () {
+      if (state.metric === 'loss') return;
+      state.metric = 'loss';
+      document.getElementById('mLoss').setAttribute('aria-pressed', 'true');
+      document.getElementById('mMargin').setAttribute('aria-pressed', 'false');
+      save();
+      resetBounds();
+      renderChart();
+    });
+
+    document.getElementById('addBtn').addEventListener('click', function () {
+      var base = selected();
+      var copy = {
+        id: 's' + Date.now().toString(36),
+        family: base.family,
+        name: base.name + ' 副本',
+        lambda: base.lambda, D1: base.D1, theta: base.theta, D2: base.D2,
+        alpha: base.alpha, Ptx: base.Ptx, sens: base.sens
+      };
+      state.scenarios.push(copy);
+      state.selectedId = copy.id;
+      save();
+      resetBounds();
+      renderAll();
+    });
+
+    document.getElementById('delBtn').addEventListener('click', function () {
+      if (state.scenarios.length <= 1) return;
+      var idx = state.scenarios.indexOf(selected());
+      var goneId = selected().id;
+      state.scenarios.splice(idx, 1);
+      state.selectedId = state.scenarios[Math.max(0, idx - 1)].id;
+      state.visible = state.visible.filter(function (id) { return id !== goneId; });
+      save();
+      resetBounds();
+      renderAll();
+    });
+
+    var addEl = document.getElementById('addDist');
+    function addDistance() {
+      var v = parseFloat(addEl.value);
+      if (!isFinite(v) || v <= 0 || v > 1000) { addEl.focus(); return; }
+      v = Math.round(v * 100) / 100;
+      if (tableDistances().indexOf(v) < 0) state.customDists.push(v);
+      addEl.value = '';
+      save();
+      renderTable();
+    }
+    document.getElementById('addDistBtn').addEventListener('click', addDistance);
+    addEl.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); addDistance(); }
+    });
+
+    document.getElementById('tbody').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('.rowx') : null;
+      if (!b) return;
+      var v = parseFloat(b.getAttribute('data-d'));
+      state.customDists = state.customDists.filter(function (x) { return Math.abs(x - v) > 1e-9; });
+      save();
+      renderTable();
+    });
+
+    document.getElementById('exportBtn').addEventListener('click', exportCsv);
+
+    var resetBtn = document.getElementById('resetBtn');
+    var resetTimer = null;
+    resetBtn.addEventListener('click', function () {
+      if (resetBtn.classList.contains('armed')) {
+        clearTimeout(resetTimer);
+        resetBtn.classList.remove('armed');
+        resetBtn.textContent = '恢复原表';
+        resetState();
+        document.getElementById('threshold').value = state.threshold;
+        document.getElementById('clamp').checked = false;
+        document.getElementById('mMargin').setAttribute('aria-pressed', 'true');
+        document.getElementById('mLoss').setAttribute('aria-pressed', 'false');
+        save();
+        renderAll();
+        return;
+      }
+      resetBtn.classList.add('armed');
+      resetBtn.textContent = '再按一次确认';
+      resetTimer = setTimeout(function () {
+        resetBtn.classList.remove('armed');
+        resetBtn.textContent = '恢复原表';
+      }, 3000);
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>
